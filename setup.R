@@ -57,14 +57,12 @@ library(pSILACms)
 # Github packages 
 if (require(pak)) install.packages("pak")
 
-if (require(pSILACms))
-  pak::pkg_install("nicohuttmann/msArrow@")
+if (require(msArrow))
+  pak::pkg_install("nicohuttmann/msArrow@b3c2b77")
+
+if (require(msTools))
+  pak::pkg_install("nicohuttmann/msTools@7122455")
 
 if (require(pSILACms))
-  pak::pkg_install("nicohuttmann/msTools@")
-
-if (require(pSILACms))
-  pak::pkg_install("nicohuttmann/pSILACms@")
-
-
+  pak::pkg_install("nicohuttmann/pSILACms@8a39cdf")
 
