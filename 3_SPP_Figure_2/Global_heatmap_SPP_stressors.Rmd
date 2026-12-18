@@ -1,0 +1,290 @@
+---
+title: "Global_heatmap_SPP_treatments"
+author: "Clara Neumann"
+date: "2026-07-13"
+output: html_document
+---
+
+##Packages
+```{r}
+library(tidyverse)
+library(ComplexHeatmap)
+library(circlize)
+library(purrr)
+```
+
+###load data (genotype-specific treatment effect for the highest concentration tested per inhibitor)
+```{r}
+
+Deferiprone_lys <- read_tsv("limma_results_CN7_lys_treatment.tsv")
+Deferiprone_lys <- Deferiprone_lys |> filter(comparison == "(t_KI_100Def-t_KI_cntrl)-(t_WT_100Def-t_WT_cntrl)") |> mutate(treatment = "Deferiprone_lys") |> select(Gene, logFC, P.Value, hit)
+
+Deferiprone_sol <- read_tsv("limma_results_CN7_sol_treatment_comp.tsv")
+Deferiprone_sol <- Deferiprone_sol |> filter(comparison == "(t_KI_100Def-t_KI_cntrl)-(t_WT_100Def-t_WT_cntrl)") |> mutate(treatment = "Deferiprone_sol") |> select(Gene, logFC, P.Value, hit)
+
+
+CCCP_lys <- read_tsv("limma_results_CN14_lys_treatment.tsv")
+CCCP_lys <- CCCP_lys |> filter(comparison == "(t_KI_10CCCP-t_KI_cntrl)-(t_WT_10CCCP-t_WT_cntrl)") |> mutate(treatment = "CCCP_lys") |> select(Gene, logFC, P.Value, hit)
+
+CCCP_sol <- read_tsv("limma_results_CN14_sol_treatment_comp.tsv")
+CCCP_sol <- CCCP_sol |> filter(comparison == "(t_KI_10CCCP-t_KI_cntrl)-(t_WT_10CCCP-t_WT_cntrl)") |> mutate(treatment = "CCCP_sol") |> select(Gene, logFC, P.Value, hit)
+
+MitoBlock10_lys <- read_tsv("limma_results_CN10_lys_treatment.tsv")
+MitoBlock10_lys <- MitoBlock10_lys |> filter(comparison == "(t_KI_10MB-t_KI_cntrl)-(t_WT_10MB-t_WT_cntrl)") |> mutate(treatment = "MitoBlock10_lys") |> select(Gene, logFC, P.Value, hit)
+
+MitoBlock10_sol <- read_tsv("limma_results_CN10_sol_treatment_comp.tsv")
+MitoBlock10_sol <- MitoBlock10_sol |> filter(comparison == "(t_KI_10MB-t_KI_cntrl)-(t_WT_10MB-t_WT_cntrl)") |> mutate(treatment = "MitoBlock10_sol") |> select(Gene, logFC, P.Value, hit)
+
+Antimycin_lys <- read_tsv("limma_results_CN6_lys_treatment.tsv")
+Antimycin_lys <- Antimycin_lys |> filter(comparison == "(t_KI_1AA-t_KI_cntrl)-(t_WT_1AA-t_WT_cntrl)") |> mutate(treatment = "Antimycin_lys") |> select(Gene, logFC, P.Value, hit)
+  
+Antimycin_sol <- read_tsv("limma_results_CN6_sol_treatment_comp.tsv")
+Antimycin_sol <- Antimycin_sol |> filter(comparison == "(t_KI_1AA-t_KI_cntrl)-(t_WT_1AA-t_WT_cntrl)") |> mutate(treatment = "Antimycin_sol") |> select(Gene, logFC, P.Value, hit)
+  
+Oligomycin_lys <- read_tsv("limma_results_CN5_lys_treatment.tsv")
+Oligomycin_lys <- Oligomycin_lys |> filter(comparison == "(t_KI_1Oligo-t_KI_cntrl)-(t_WT_1Oligo-t_WT_cntrl)") |> mutate(treatment = "Oligomycin_lys") |> select(Gene, logFC, P.Value, hit)
+  
+Oligomycin_sol <- read_tsv("limma_results_CN5_sol_treatment_comp.tsv")
+Oligomycin_sol <- Oligomycin_sol |> filter(comparison == "(t_KI_1Oligo-t_KI_cntrl)-(t_WT_1Oligo-t_WT_cntrl)") |> mutate(treatment = "Oligomycin_sol") |> select(Gene, logFC, P.Value, hit)
+
+
+Deferiprone_lys <- Deferiprone_lys  |> 
+  rename(
+    Def_lys_FC = logFC,
+    Def_lys_p = P.Value,
+    Def_lys_hit = hit
+  )
+
+Deferiprone_sol <- Deferiprone_sol |> 
+  rename(
+    Def_sol_FC = logFC,
+    Def_sol_p = P.Value,
+    Def_sol_hit = hit
+  )
+
+CCCP_lys <- CCCP_lys  |> 
+  rename(
+    CCCP_lys_FC = logFC,
+    CCCP_lys_p = P.Value,
+    CCCP_lys_hit = hit
+  )
+
+CCCP_sol <- CCCP_sol |> 
+  rename(
+    CCCP_sol_FC = logFC,
+    CCCP_sol_p = P.Value,
+    CCCP_sol_hit = hit
+  )
+
+MitoBlock10_lys <- MitoBlock10_lys  |> 
+  rename(
+    MitoBlock10_lys_FC = logFC,
+    MitoBlock10_lys_p = P.Value,
+    MitoBlock10_lys_hit = hit
+  )
+
+MitoBlock10_sol <- MitoBlock10_sol  |> 
+  rename(
+    MitoBlock10_sol_FC = logFC,
+    MitoBlock10_sol_p = P.Value,
+    MitoBlock10_sol_hit = hit
+  )
+
+Antimycin_lys <- Antimycin_lys |> 
+  rename(
+    Antimycin_lys_FC = logFC,
+    Antimycin_lys_p = P.Value,
+    Antimycin_lys_hit = hit
+  )
+
+Antimycin_sol <- Antimycin_sol |> 
+  rename(
+    Antimycin_sol_FC = logFC,
+    Antimycin_sol_p = P.Value,
+    Antimycin_sol_hit = hit
+  )
+
+Oligomycin_lys <- Oligomycin_lys |> 
+  rename(
+    Oligomycin_lys_FC = logFC,
+    Oligomycin_lys_p = P.Value,
+    Oligomycin_lys_hit = hit
+  )
+
+Oligomycin_sol <- Oligomycin_sol |> 
+  rename(
+    Oligomycin_sol_FC = logFC,
+    Oligomycin_sol_p = P.Value,
+    Oligomycin_sol_hit = hit
+  )
+
+
+
+
+
+
+Effect_table <- list(
+  Deferiprone_lys,
+  Deferiprone_sol,
+  CCCP_lys,
+  CCCP_sol,
+  MitoBlock10_lys,
+  MitoBlock10_sol,
+  Antimycin_lys,
+  Antimycin_sol,
+  Oligomycin_lys,
+  Oligomycin_sol
+) |> 
+  reduce(full_join, by = "Gene")
+
+```
+
+###Get the annotations
+```{r}
+mito_mouse_pw <- read_tsv("mito_pathways_mouse.tsv")
+colnames(mito_mouse_pw)[2] <- "Gene" 
+
+mito_pw_temp <- mito_mouse_pw |> 
+  mutate(
+    MitoPathway = str_replace_all(MitoPathway, " ", "_"),
+    value = TRUE,
+    Gene = sub("^mt", "Mt", Gene)
+  ) |> 
+  pivot_wider(
+    names_from = MitoPathway, 
+    values_from = value,
+    values_fill = FALSE
+  )
+
+Respirasome <- mito_pw_temp |> select(Gene, Complex_I, Complex_III, Complex_IV) |> filter(Complex_I == TRUE | Complex_III == TRUE | Complex_IV == TRUE)
+
+Effect_table <- Effect_table |> inner_join(Respirasome, by = "Gene")
+
+Effect_table <- Effect_table |> mutate(Complex = case_when(
+                                        Complex_I ~ "CI",
+                                        Complex_III ~ "CIII",
+                                        Complex_IV ~ "CIV",
+                                        TRUE ~ NA_character_
+                                      )) |> 
+                                  filter(!is.na(Complex)) |> 
+                                  select(-Complex_I, -Complex_III, -Complex_IV)
+
+```
+
+
+##Heatmap with significance marked as dots according to limma hits
+```{r}
+
+# Expression matrix
+heat_mat <- Effect_table  |>
+  select(Gene, ends_with("_FC")) |> 
+  column_to_rownames("Gene") |> 
+  as.matrix()
+
+# hits matrix for p Value sig
+hit_mat <- Effect_table %>%
+  select(Gene, ends_with("_hit")) %>%
+  column_to_rownames("Gene") %>%
+  as.matrix()
+
+#significance mat
+sig_mat <- ifelse(
+  !is.na(hit_mat) & hit_mat == "hit",
+  "•",
+  ""
+)
+
+# Complex assignment for each gene
+modules <- Effect_table %>%
+  select(Gene, Complex) %>%
+  distinct() %>%
+  filter(Gene %in% rownames(heat_mat)) %>%
+  arrange(match(Gene, rownames(heat_mat))) %>%
+  pull(Complex)
+
+modules <- factor(
+  modules,
+  levels = c("CI", "CIII", "CIV")
+)
+
+
+
+```
+
+
+```{r}
+
+
+col_fun <-  colorRamp2(c(-2, -1, 0, 1, 2), c("#003f5c","#58508d",
+                                      "white",  "#bc5090", "#ff6361"))
+```
+
+
+
+
+Save the plot to your working directory
+Copy in the current version of the plot from above
+```{r}
+pdf("heatmap_P_val_col2.pdf", width = 6, height = 10)
+
+###Copy in below
+# Heatmap
+Heatmap(
+  heat_mat,
+ # name = "logFC KI(treated-untreadted)/WT(treated-untreated)",
+  col = col_fun,
+  
+  row_split = modules,
+ # column_split = treatment,
+
+  cluster_rows = FALSE,
+
+  clustering_distance_rows = function(x) {
+
+    cor_mat <- cor(
+      t(x),
+      use = "pairwise.complete.obs"
+    )
+
+    cor_mat[is.na(cor_mat)] <- 0
+
+    as.dist(1 - cor_mat)
+  },
+
+  clustering_method_rows = "average",
+
+  na_col = "darkgrey",
+  #cluster_row_slices = FALSE, #there might be clustering across slices
+  cluster_columns = FALSE,
+  
+  #top_annotation = ha,
+
+  show_row_names = FALSE,
+   row_names_gp = gpar(fontsize = 5),
+  row_names_rot = 30,
+  
+  row_gap = unit(2, "mm"),
+  column_title = "Treatment effect OXPHOS",
+  rect_gp = gpar(col = "white", lwd = 0.5),
+  border = TRUE,
+ heatmap_width = unit(5, "cm"),
+  
+  cell_fun = function(j, i, x, y, width, height, fill) {
+
+  if(!is.na(sig_mat[i, j]) && sig_mat[i, j] != "") {
+
+    grid::grid.text(
+      sig_mat[i, j],
+      x, y,
+      gp = gpar(fontsize = 6)
+    )
+  }
+
+}
+)
+
+###Copy end
+
+dev.off()
+
+```

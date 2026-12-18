@@ -1,0 +1,92 @@
+---
+title: "pre-pro"
+author: "Pablo Rivera Mejüias"
+date: "2026-04-24"
+output: html_document
+---
+
+```{r}
+library(tidyverse)
+library(readxl)
+
+
+```
+
+
+
+# metadata 
+
+```{r}
+
+###Heart
+metadata <- read_excel("metadata_heart.xlsx")
+
+###SKM
+
+##metadata <- read_excel("metadata_skm.xlsx")
+
+```
+
+
+###Adding new columns
+
+```{r}
+
+
+metadata$age <-str_extract(metadata$sample_id, "\\d+W")
+
+
+#metadata$pre_rep <-    str_extract(metadata$sample_id, "\\d+$")
+
+metadata <- metadata %>% group_by(Genotype, age) %>% 
+  mutate(rep = seq_along(age)) %>% 
+  ungroup() %>% 
+  mutate(rep = paste0("rep_", rep))
+
+```
+
+
+### Import data
+```{r}
+
+###Heart
+data_raw <- read_excel("LFQ_intensities_heart.xlsx")
+
+####SKM
+
+###data_raw <- read_excel("LFQ_intensities_heart.xlsx")
+
+
+
+data_raw <- data_raw %>% 
+  pivot_longer(cols = starts_with("Tfam"), names_to = "sample_id", values_to = "value")
+
+data_raw <- data_raw %>% left_join(metadata)
+
+
+```
+###Raw data intensities 
+
+```{r}
+
+ggplot(data = data_raw, 
+       aes(as.character(Genotype), value)) +
+geom_boxplot(aes(fill = as.character(rep) )) +
+ylab("log2(raw_value)") +
+facet_grid(. ~ age, scale = "free_x", space = "free") +
+  theme_bw()+
+theme(axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1)) 
+
+```
+
+###Save raw data
+```{r}
+
+write_tsv(data_raw,"raw_data_heart.tsv")
+
+#write_tsv(data_raw,"raw_data_skm.tsv")
+
+```
+
+
+

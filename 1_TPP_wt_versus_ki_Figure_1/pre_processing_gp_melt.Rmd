@@ -1,0 +1,438 @@
+---
+title: "TPP_pre_processing"
+author: "Pablo Rivera"
+date: "2026-12-16"
+output: html_document
+---
+
+###Packages
+
+```{r}
+library(tidyverse)
+library(reshape2)
+library(limma)
+
+```
+
+
+#Import and filter data 
+```{r}
+
+###Run for glucose
+conditions <- read_csv("metadata_glucose.csv", sep = ",")
+
+
+###Run for galactose
+#conditions <- read_csv("metadata_galactose.csv", sep = ",")
+
+conditions <- na.omit(conditions)
+conditions$ID <- paste0("X", conditions$Temperature, "_", conditions$condition, "_", conditions$rep)
+files <- file.path(unique(conditions$file))
+files <- files[file.exists(files)]
+
+data <- NULL
+for (i in seq_along(files))
+{
+  print(files[i])
+  x <- read_delim(file.path(files[i]), delim = "\t")
+  names(x) <- make.names(names(x))
+  #keep only proteins with at least two unique peptide matches
+  x <- x %>%
+    dplyr::filter(Unique.Peptides >= 2)
+  #remove keratines
+  x <- x %>%
+    dplyr::filter(!grepl("[K, k][R, r][T, t][0-9]", Gene))
+  #remove known contaminants
+  x <- x %>%
+    dplyr::filter(!grepl("#+", Protein.ID))
+  x$file <- files[i]
+  keepnames <- as.character(subset(conditions, file == files[i])$col.name)
+  x <- x[, c("Protein.ID", "Protein.Description", "Gene", "Unique.Peptides",  "file",keepnames)]
+  
+  
+  
+  x <- x %>%
+    group_by(Protein.ID, Protein.Description, Gene, Unique.Peptides, file) %>%
+    gather(key = "col.name", value = "value", keepnames)
+  data <- bind_rows(data, x)
+  rm(x, keepnames)
+}
+rm(i, files)
+data <- left_join(data, conditions)
+
+data <- subset(data, value > 0)
+data$Gene[is.na(data$Gene)] <- data$Protein.ID[is.na(data$Gene)]
+
+data <- data %>% 
+dplyr::rename(ProteinID = Protein.ID,
+      ProteinDescription = Protein.Description,
+     UniquePeptides = Unique.Peptides
+  )
+
+```
+
+###Identification and removal of duplicated gene names
+```{r}
+dup.data <- data %>%
+  ungroup() %>%
+  dplyr::select(Gene, ProteinID, file, UniquePeptides) %>%
+  unique() %>%
+  group_by(file, Gene) %>%
+  dplyr::filter(n() > 1)
+if (nrow(dup.data) > 0)
+{
+  #write.csv(dup.data, file.path(dir_save, paste0("Duplicates_", script.version, ".csv")))
+}
+dups <- unique(dup.data$Gene)
+if (length(dups) > 0)
+{
+  print("Duplicates were identified:")
+  print(dups)
+  print("Removing genes with smaller numbers of quantified peptides.")
+  for (dup in dups)
+  {
+    for (filen in unique(subset(dup.data, Gene == dup)$file))
+    {
+      sub <- subset(data, Gene == dup & file == filen)
+      data <- subset(data, paste(Gene, file) != paste(dup, filen))
+      sub <- subset(sub, UniquePeptides == max(sub$UniquePeptides, na.rm = TRUE))
+      data <- bind_rows(data, sub)
+      rm(sub)
+    }
+    rm(filen)
+  }
+  rm(dup)
+}
+dup.data <- data %>%
+  ungroup() %>%
+  dplyr::select(Gene, ProteinID, file, UniquePeptides) %>%
+  unique() %>%
+  group_by(file, Gene) %>%
+  dplyr::filter(n() > 1)
+dups <- unique(dup.data$Gene)
+if (length(dups) > 0)
+{
+  print("Duplicates:")
+  print(dups)
+  print("Removing genes with the least overlap of protein ids in other ms experiments")
+  for (dup in dups)
+  {
+    sub <- subset(data, Gene %in% dup)
+    IDs <- unlist(strsplit(sub$ProteinID, split = "[|]"))
+    rm(sub)
+    for (filen in unique(subset(dup.data, Gene == dup)$file))
+    {
+      sub <- subset(data, Gene == dup & file == filen)
+      data <- subset(data, paste(Gene, file) != paste(dup, filen))
+      sub$ID.count <- 0
+      for (ID in unique(sub$ProteinID))
+      {
+        sub$ID.count[sub$ProteinID == ID] <- length(which(IDs %in% ID))
+      }
+      sub <- subset(sub, ID.count == max(sub$ID.count, na.rm = TRUE))
+      sub$ID.count <- NULL
+      data <- bind_rows(data, sub)
+      rm(sub)
+    }
+    rm(filen, IDs)
+  }
+  rm(dup)
+}
+rm(dups, dup.data)
+```
+
+####Data from long to wide for filtering
+
+```{r}
+
+
+
+cdata <- data %>%
+  group_by(Gene) %>%
+  mutate(key = paste("signal_sum", Temperature, condition, rep, sep = "_")) %>%
+  dplyr::select(Gene, key, value) %>%
+  group_by(Gene, key) %>%
+  summarise(value = sum(value, na.rm = TRUE)) %>%
+  spread(key = key, value = value)
+#found.in.ms.runs
+fdata <- data %>%
+  group_by(Gene) %>%
+  dplyr::select(Gene, file) %>%
+  unique() %>%
+  summarise(found.in.ms.runs = n())
+
+fdata_i <- data %>%
+  group_by(Gene, Temperature) %>%
+  dplyr::select(Gene, Temperature, file) %>%
+  unique() %>%
+  summarise(found.in.ms.runs = n()) %>%
+  mutate(Temperature = paste0("found.in.ms.runs_", Temperature)) %>%
+  spread(key = Temperature, value = found.in.ms.runs)
+
+fdata <- left_join(fdata, fdata_i)
+
+fdata_i <- data %>%
+  group_by(Gene) %>%
+  dplyr::select(Gene, Temperature) %>%
+  unique() %>%
+  summarise(found.in.ms.Temperatures = n()) 
+
+fdata <- left_join(fdata, fdata_i)
+#found.in.reps
+fdata_i <- data %>%
+  group_by(Gene) %>%
+  dplyr::select(Gene, rep) %>%
+  unique() %>%
+  summarise(found.in.reps = n())
+
+fdata <- left_join(fdata, fdata_i)
+
+fdata_i <- data %>%
+  group_by(Gene, Temperature) %>%
+  dplyr::select(Gene, rep, Temperature) %>%
+  unique() %>%
+  summarise(found.in.reps = n()) %>%
+  mutate(Temperature = paste0("found.in.reps_", Temperature)) %>%
+  spread(key = Temperature, value = found.in.reps)
+
+fdata <- left_join(fdata, fdata_i)
+#UniquePeptides overview
+fdata_i <- data %>%
+  group_by(Gene) %>%
+  dplyr::select(Gene, UniquePeptides) %>%
+  unique() %>%
+  summarise(max.UniquePeptides = max(UniquePeptides, na.rm = TRUE))
+
+fdata <- left_join(fdata, fdata_i)
+
+fdata_i <- data %>%
+  group_by(Gene, Temperature) %>%
+  dplyr::select(Gene, Temperature, UniquePeptides) %>%
+  unique() %>%
+  summarise(max.UniquePeptides = max(UniquePeptides, na.rm = TRUE)) %>%
+  mutate(Temperature = paste0("max.UniquePeptides_", Temperature)) %>%
+  spread(key = Temperature, value = max.UniquePeptides)
+
+fdata <- left_join(fdata, fdata_i)
+
+id_data <- data %>%
+  ungroup() %>%
+  dplyr::select(Gene, ProteinID, ProteinDescription) %>%
+  unique()
+
+dups <- id_data %>%
+  group_by(Gene) %>%
+  summarize(n = n()) %>%
+  dplyr::filter(n > 1) %>%
+  dplyr::select(Gene)
+if (nrow(dups) > 0)
+{
+  dups <- dups$Gene
+  dup.data <- subset(id_data, Gene %in% dups)
+  id_data <- subset(id_data, !Gene %in% dups)
+  combine_ids <- function(ids)
+  {
+    ids <- as.character(ids)
+    return(paste(
+      sort(unique(unlist(strsplit(ids, split = "[|]")))), collapse = "|"))
+  }
+  dup.data <- dup.data %>%
+    group_by(Gene) %>%
+    summarise(ProteinID = combine_ids(ProteinID), 
+              ProteinDescription = combine_ids(ProteinDescription))
+  id_data <- bind_rows(id_data, dup.data)
+  rm(dup.data, combine_ids)
+}
+rm(dups)
+fdata <- left_join(id_data, fdata)
+rm(id_data)
+fdata <- left_join(fdata, fdata_i)
+cdata <- left_join(fdata, cdata)
+rm(fdata_i, fdata)
+
+
+```
+
+
+
+###Filter data
+
+
+Only proteins that were quantified with two unique peptide matches are kept for the analysis. Proteins were
+filtered according to these condition already when loading the data. Moreover, only proteins were kept if
+they were quantified in at least 2/3 of the replicates.
+
+```{r}
+
+dim(cdata)
+min.found.in.ms.runs <- 3
+min.UniquePeptides <- 2
+for (s in unique(conditions$Temperature))
+{
+  cname <- paste0("keep_", s)
+  cdata[, cname] <- ifelse(
+    cdata[, paste0("found.in.reps_", s)] >= 
+      min.found.in.ms.runs & cdata[, paste0("max.UniquePeptides_", s)] >= min.UniquePeptides, TRUE, FALSE)
+  cdata[is.na(cdata[, cname]), cname] <- FALSE
+  rm(cname)
+}
+rm(s)
+cdata$keep <- FALSE
+for (i in seq_along(rownames(cdata)))
+{
+  cdata$keep[i] <- any(as.logical(cdata[i, grep("keep_", names(cdata), value = TRUE)]))
+}
+rm(i)
+table(cdata$keep)
+cdata <- subset(cdata, keep)
+dim(cdata)
+rm(min.found.in.ms.runs, min.UniquePeptides)
+cdata <- subset(cdata,  found.in.ms.runs > 2)
+dim(cdata)
+
+
+```
+
+
+
+###Back to wide data for normalization and scaling 
+```{r}
+
+data_raw <- cdata %>% 
+  dplyr::select(Gene, starts_with("signal_sum")) %>% 
+  pivot_longer(cols = starts_with("signal_sum"), values_to = "value", names_to = "ID") 
+
+data_raw$ID <- gsub("signal_sum_", "X", data_raw$ID)
+
+data_raw <- left_join(data_raw, conditions)
+
+data_raw <- na.omit(data_raw)
+
+
+
+data_raw <- data_raw  %>%
+  dplyr::rename("Level_1"= "Gene", "Level_2"="condition") %>%
+  dplyr::select(-col.name, -file,  -ID) %>%
+  unite(col="Level_3", remove=FALSE, Level_2, rep, sep="." ) %>%
+  mutate(condition = ifelse(Level_2=="ctrl", "ctrl", "treatment")) %>%
+  dplyr::relocate(Level_1, Level_2,condition, Level_3, rep, Temperature, value)  %>%
+  dplyr::arrange(Level_1, Level_2,condition, Level_3, rep, Temperature)
+
+
+```
+
+
+
+### To correct for the batch effect from independent TMT runs,
+### we estimate an internal reference scaling value assuming that the mean
+### intensity value of the lowest temperature should not vary between runs
+
+```{r}
+Mock_irs <- data_raw %>% 
+    # calculate reference delta based on first temperature per protein
+  filter(Temperature == min(data_raw$Temperature)) %>% 
+  group_by(Level_1) %>% 
+  mutate(delta_ref = exp(mean(log(value)))) %>% 
+  # calculate replicate delta based on first temperature per protein and replicate
+  group_by(Level_1, rep) %>% 
+  mutate(delta_rep = exp(mean(log(value)))) %>% 
+  # calculate reference delta based on first temperature
+  mutate(gamma_rep = delta_ref/delta_rep) %>% 
+  select(Level_1, rep, gamma_rep) %>%
+  distinct()
+
+
+```
+
+
+
+###Corrected intensity value using the internal reference standard
+```{r}
+data_irs <- data_raw %>% 
+  left_join(
+    Mock_irs
+  ) %>% 
+  mutate(value_irs = value*gamma_rep)
+
+```
+
+
+###Quantile normalization function
+```{r}
+
+QuantilNormalisation<-function(df) {
+  m <- acast(df, Level_1 ~ Level_3, value.var = "value_irs", fun.aggregate = sum)
+  m_norm <- limma::normalizeQuantiles(m)
+  df <- melt(m_norm, value.name = "value_norm", varnames = c("Level_1", "Level_3")) %>% left_join(df, by = c("Level_1", "Level_3"))
+  return(tibble::tibble(df))
+}
+
+
+
+```
+
+
+###Quantile normalization per temperature
+```{r}
+
+data_irs_norm <- data_irs %>%
+  group_by(Temperature) %>%
+  group_modify(~ tibble(QuantilNormalisation(.))) %>%
+  ungroup() %>%
+  drop_na() %>%
+   dplyr::relocate( Level_1, Level_2,condition, Level_3, rep, Temperature, value, value_irs,value_norm)  %>%
+  dplyr::arrange(Level_1, Level_2,condition, Level_3, rep, Temperature)
+  
+
+
+```
+
+
+### Data scaling using either the mean intensity value across the replicate
+### or the lowest temperature per condition and replicate
+```{r}
+
+data_irs_norm_scaled <- left_join(
+  data_irs_norm, 
+  data_irs_norm %>% 
+    filter(Temperature==min(data_irs_norm$Temperature)) %>%
+    group_by(Level_1, rep, condition) %>%
+    summarise(T1 = value_norm)) %>%
+  mutate(value_irs_norm_scaledT1 = value_norm /T1  ) %>%
+  left_join(
+    data_irs_norm %>%
+    #separate(sample, into = c("replicate","group"), sep = "_") %>% 
+    group_by(Level_1, rep) %>%
+    summarise(MeanRep = mean(value_norm)) 
+  ) %>%
+   mutate(value_irs_norm_scaledMeanRep = value_norm /MeanRep  ) 
+
+```
+
+####For this particular study, we used the scaling to the lowest temperature
+### and format the data following the requirments for gpmelt
+### https://gpmelt-website-grp-savitski-be284daa99aadeca97f8e634d7838ce7b92.embl-community.io/contents/home.html
+
+```{r}
+
+data_gp <- data_irs_norm_scaled %>% 
+  mutate(rep = gsub("rep", "", rep)) %>% 
+  select(Level_1, condition, Level_2, Level_3, rep, x = Temperature, y = value_irs_norm_scaledT1)
+
+
+write_csv(data_gp, "data_gp.csv")
+
+
+###Gpmelt also required the number of samples for the null distribution estimation
+# # # Based on previous similar datasets, we choose 10 samples per gene 
+
+
+n_samp <- data_gp %>% 
+  dplyr::select(Level_1) %>% 
+  distinct() %>% 
+  dplyr::mutate(NSamples = 10)
+
+write_csv(n_samp, "Number_samples.csv")
+
+```
+

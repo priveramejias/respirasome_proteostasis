@@ -1,0 +1,163 @@
+---
+title: "Volcano_mito_hits_all"
+author: "Clara Neumann"
+date: "2026-06-10"
+output: html_document
+---
+
+packages
+```{r}
+library(tidyverse)
+library(ggplot2)
+library(ggrepel)
+
+```
+
+Load data for the highest treatment concentration used for volcano plots
+```{r}
+
+Deferiprone_lys <- read_tsv("limma_results_CN7_lys_treatment.tsv")
+Deferiprone_lys <- Deferiprone_lys |> filter(comparison == "t_KI_100Def-t_KI_cntrl"|
+                                            comparison == "t_WT_100Def-t_WT_cntrl") |> mutate(treatment = "Deferiprone_lys")
+
+Deferiprone_sol <- read_tsv("limma_results_CN7_sol_treatment_comp.tsv")
+Deferiprone_sol <- Deferiprone_sol |> filter(comparison == "t_KI_100Def-t_KI_cntrl"|
+                                             comparison =="t_WT_100Def-t_WT_cntrl") |> mutate(treatment = "Deferiprone_sol") 
+
+
+CCCP_lys <- read_tsv("limma_results_CN14_lys_treatment.tsv")
+CCCP_lys <- CCCP_lys |> filter(comparison =="t_KI_10CCCP-t_KI_cntrl"|
+                                comparison =="t_WT_10CCCP-t_WT_cntrl")  |> mutate(treatment = "CCCP_lys") 
+
+CCCP_sol <- read_tsv("limma_results_CN14_sol_treatment_comp.tsv")
+CCCP_sol <- CCCP_sol |> filter(comparison =="t_KI_10CCCP-t_KI_cntrl"|
+                                comparison =="t_WT_10CCCP-t_WT_cntrl")|> 
+mutate(treatment = "CCCP_sol")
+
+MitoBlock10_lys <- read_tsv("limma_results_CN10_lys_treatment.tsv")
+MitoBlock10_lys <- MitoBlock10_lys |> filter(comparison =="t_KI_10MB-t_KI_cntrl"|
+                                             comparison ==  "t_WT_10MB-t_WT_cntrl")|> 
+                                               mutate(treatment = "MitoBlock10_lys") 
+
+MitoBlock10_sol <- read_tsv("limma_results_CN10_sol_treatment_comp.tsv")
+MitoBlock10_sol <- MitoBlock10_sol |> filter(comparison =="t_KI_10MB-t_KI_cntrl"|
+                                             comparison ==  "t_WT_10MB-t_WT_cntrl")|> 
+mutate(treatment = "MitoBlock10_sol") 
+
+Antimycin_lys <- read_tsv("limma_results_CN6_lys_treatment.tsv")
+Antimycin_lys <- Antimycin_lys |> filter(comparison =="t_KI_1AA-t_KI_cntrl"|
+                                         comparison == "t_WT_1AA-t_WT_cntrl") |> 
+mutate(treatment = "Antimycin_lys")
+  
+Antimycin_sol <- read_tsv("limma_results_CN6_sol_treatment_comp.tsv")
+Antimycin_sol <- Antimycin_sol |>  filter(comparison =="t_KI_1AA-t_KI_cntrl"|
+                                         comparison == "t_WT_1AA-t_WT_cntrl") |>
+ mutate(treatment = "Antimycin_sol") 
+  
+Oligomycin_lys <- read_tsv("limma_results_CN5_lys_treatment.tsv")
+Oligomycin_lys <- Oligomycin_lys |> filter(comparison == "t_KI_1Oligo-t_KI_cntrl"|
+                                            comparison == "t_WT_1Oligo-t_WT_cntrl")|>
+ mutate(treatment = "Oligomycin_lys") 
+  
+Oligomycin_sol <- read_tsv("limma_results_CN5_sol_treatment_comp.tsv")
+Oligomycin_sol <- Oligomycin_sol |>filter(comparison == "t_KI_1Oligo-t_KI_cntrl"|
+                                            comparison == "t_WT_1Oligo-t_WT_cntrl")|>
+ mutate(treatment = "Oligomycin_sol") 
+
+
+Effect_table_rows <- rbind(Oligomycin_lys, Oligomycin_sol, Antimycin_lys, Antimycin_sol, CCCP_lys, CCCP_sol, Deferiprone_lys, Deferiprone_sol, MitoBlock10_lys, MitoBlock10_sol)
+                     
+
+```
+
+Annotate data with Mitocarta
+```{r}
+mitocarta_mouse <- read_tsv("mitocarta_final_mouse.tsv")
+mitocarta_mouse <- mitocarta_mouse |> mutate(Symbol = sub("^mt", "Mt", Symbol))
+
+mito_mouse_pw <- read_tsv("mito_pathways_mouse.tsv")
+colnames(mito_mouse_pw)[2] <- "Gene" 
+
+mito_pw_temp <- mito_mouse_pw |> 
+  mutate(
+    MitoPathway = str_replace_all(MitoPathway, " ", "_"),
+    value = TRUE,
+     Gene = sub("^mt", "Mt", Gene)
+    ) |> 
+    pivot_wider(names_from = MitoPathway, 
+                values_from = value,
+                values_fill = FALSE)
+
+Effect_table_rows <- Effect_table_rows |> 
+                  mutate(Mitocarta = Gene %in% mitocarta_mouse$Symbol) #|> 
+                 # left_join(mito_pw_temp, by = "Gene") |> 
+
+```   
+
+
+```{r}
+
+comparison <-  unique(Effect_table_rows$comparison
+       )
+
+
+Effect_table_rows <- Effect_table_rows %>% 
+  mutate( Genotype = if_else(str_detect(comparison, "t_WT"), "WT", "KI"))
+
+
+
+```
+
+
+
+```{r}
+
+
+  ggplot() +
+  geom_point(data = Effect_table_rows %>% 
+ separate(treatment,
+          into = c("treatment", "sample"),
+          sep = "_",
+          remove = FALSE) %>% 
+  select(Gene,logFC, treatment, sample, Genotype) %>% 
+  pivot_wider(names_from = Genotype, values_from = logFC),
+   aes(WT, KI), color = "lightgrey") +
+  geom_point(data = Effect_table_rows %>%  ##Second layer
+ separate(treatment,
+          into = c("treatment", "sample"),
+          sep = "_",
+          remove = FALSE) %>% 
+   filter(hit == "hit", Gene %in% mitocarta_mouse$Symbol,
+          logFC > 0) %>% 
+  select(Gene,logFC, treatment, sample, Genotype) %>% 
+  pivot_wider(names_from = Genotype, values_from = logFC),
+   aes(WT, KI),colour = "black", fill= "#FF5757", alpha = 0.8, height = 0.05,pch=21, size = 2) +
+   geom_point(data = Effect_table_rows %>%  ##Third layer
+ separate(treatment,
+          into = c("treatment", "sample"),
+          sep = "_",
+          remove = FALSE) %>% 
+   filter(hit == "hit", Gene %in% mitocarta_mouse$Symbol,
+          logFC < 0) %>% 
+  select(Gene,logFC, treatment, sample, Genotype) %>% 
+  pivot_wider(names_from = Genotype, values_from = logFC),
+   aes(WT, KI),colour = "black", fill=  "#3493FF", alpha = 0.8, height = 0.05,pch=21, size = 2) +
+  facet_wrap(~treatment +sample, ncol = 2) +
+  theme_bw() +
+  theme( strip.background = element_blank(),
+    strip.text = element_blank(),
+    aspect.ratio = 1,
+    panel.grid  = element_blank()) +
+  geom_vline(xintercept = c(-log2(1.5),log2(1.5)), linetype = "dashed") +
+  geom_hline(yintercept = c(-log2(1.5),log2(1.5)), linetype = "dashed") +
+   lims(x = c(-3.2, 3.2),
+       y = c(-3.2, 3.2))
+
+
+#ggsave("volcano_name.pdf", dpi = 300, height = 8, width = 6)
+
+```
+
+
+
+

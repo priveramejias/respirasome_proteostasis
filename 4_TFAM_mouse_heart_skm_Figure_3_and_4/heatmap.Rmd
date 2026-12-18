@@ -1,0 +1,309 @@
+---
+title: "heatmap"
+author: "Pablo Rivera Mejüias"
+date: "2026-07-13"
+output: html_document
+---
+
+###Packages
+
+```{r}
+
+library(tidyverse)
+library(ComplexHeatmap)
+library(circlize)
+library(reshape2)
+```
+
+
+### Import liumma data
+
+```{r}
+
+limma_results <- read_tsv("limma_results_heart_figure_3_4.tsv")
+
+```
+
+###Respirasome subunits 
+
+```{r}
+mito_pathways <- read_tsv("mito_pathways_mouse.tsv")
+
+
+mito_path <- mito_pathways %>% 
+  dplyr::select(MitoPathway, Genes) %>% 
+  dplyr::mutate(Genes = strsplit(Genes,  ", ")) %>% 
+  unnest()
+
+
+mito_path <- mito_path %>% 
+  dplyr::mutate(Genes = gsub("mt-Cytb", "mt-Cyb", Genes))
+
+
+respirasome <- mito_path %>% 
+  dplyr::filter(MitoPathway == "CI subunits"|
+              MitoPathway == "CIII subunits"|
+                 MitoPathway == "CIV subunits"
+                 ) %>% 
+   dplyr::filter(Genes %in% unique(limma_results$Gene)) 
+
+
+
+```
+
+
+###Mitocarta proteins
+```{r}
+mitogenes <- read_tsv("mitocarta_final_mouse.tsv")
+
+
+mitogenes <- mitogenes %>% 
+  dplyr::mutate(Symbol = gsub("mt-Cytb", "mt-Cyb", Symbol))
+
+
+```
+
+
+### Selection respirasomes proteins for heatmap
+```{r}
+
+
+heat_map_m <- limma_results %>%
+  ungroup() %>%
+   dplyr::filter(comparison %in% c( "t_TKO_KI_9W-t_KI_9W",
+  "t_TKO_9W-t_WT_9W",
+   "t_TKO_KI_6W-t_KI_6W",
+  "t_TKO_6W-t_WT_6W",
+   "t_TKO_KI_3W-t_KI_3W",
+  "t_TKO_3W-t_WT_3W",
+   "t_TKO_KI_2W-t_KI_2W",
+  "t_TKO_2W-t_WT_2W"),
+                 Gene %in% respirasome$Genes
+                 ) %>% 
+ select(Gene, comparison, logFC) %>%
+  acast(Gene ~ comparison)
+
+
+
+resp_m <- respirasome %>% 
+  dplyr::filter(Genes %in% unique(limma_results$Gene)) %>% 
+  dplyr::select(-Genes) %>% 
+ as.matrix()
+
+row.names(resp_m) <- respirasome$Genes
+  
+
+
+heat_map_m <- heat_map_m[match(rownames(resp_m), rownames(heat_map_m )), ]
+
+```
+
+
+### Label of hits
+```{r}
+p_val <- limma_results %>% 
+  dplyr::filter  (Gene %in% respirasome$Genes) %>% 
+  dplyr::filter(
+               comparison %in% c( "t_TKO_KI_9W-t_KI_9W",
+  "t_TKO_9W-t_WT_9W",
+   "t_TKO_KI_6W-t_KI_6W", 
+  "t_TKO_6W-t_WT_6W",
+   "t_TKO_KI_3W-t_KI_3W",
+  "t_TKO_3W-t_WT_3W",
+   "t_TKO_KI_2W-t_KI_2W",
+  "t_TKO_2W-t_WT_2W")
+                 ) %>% 
+  dplyr::select(Gene, hit, comparison) %>% 
+  dplyr::mutate(sign_h = ifelse(hit == "hit", "*", "")) %>% 
+  dplyr::select(-hit) %>% 
+  acast(Gene~ comparison)
+
+
+p_val <- p_val[match(rownames(resp_m), rownames(p_val )), ]
+
+
+```
+
+```{r}
+
+col_fun <-  colorRamp2(c(-4, -2, 0, 2, 4), c("#003f5c","#58508d",
+                                      "white",  "#bc5090", "#ff6361"))
+```
+
+
+###Heatmap
+
+```{r}
+
+#pdf("etc.pdf", width = 8, height = 8)
+
+Heatmap(heat_map_m,
+        cluster_rows = FALSE,
+        cluster_columns =FALSE,
+        show_column_names = FALSE,
+        col = col_fun,
+        #  right_annotation = row_a,
+         row_split =resp_m,
+        border = TRUE,
+        show_row_names =  TRUE,
+        heatmap_legend_param = list(
+                        title = "log2 FC",
+                        title_position = "leftcenter-rot",
+                        legend_height = unit(2, "cm"),
+                        border =  "black"
+                      )
+                      ,heatmap_width = unit(6, "cm"),
+        cell_fun = function(j, i, x, y, width, height, fill) {
+      if (!is.na(p_val[i, j])) {
+      grid.text(p_val[i, j], x, y,
+                gp = gpar(fontsize = 10, fontface = "plain", col = "white"))
+    }
+  })
+
+#dev.off()
+
+
+
+```
+
+
+### Cardiac proteins annotation
+
+```{r}
+
+contractile_aparatus <- c(
+  "Actc1",
+  "Myh6",
+  "Myh7",
+  "Mybpc3",
+  "Myl2",
+  "Myl3",
+  "Tnnc1",
+  "Tnni3",
+  "Tnnt2",
+  "Tpm1"
+)
+
+excitation <- c(
+  "Atp2a2",
+  "Pln",
+  "Ryr2",
+  "Cacna1c",
+  "Slc8a1",
+  "Casq2"
+)
+
+structural <- c(
+  "Ttn",
+  "Des",
+  "Dmd",
+  "Vcl",
+  "Jph2"
+)
+
+cardiac_stress <- c(
+  "Nppa",
+  "Ankrd1"
+)
+
+fibrosis <- c(
+  "Col1a1",
+  "Col3a1",
+  "Fn1",
+  "Postn",
+  "Lgals3"
+)
+
+
+cardial_all <- c(contractile_aparatus, excitation, structural, cardiac_stress,
+                 fibrosis)
+
+```
+
+
+
+
+#### Selection cardiac hits
+```{r}
+hits <- limma_results %>% dplyr::filter(Gene %in% cardial_all) %>% 
+  select(Gene) %>% unique() %>% pull()
+
+
+heat_map_m <- limma_results %>%
+  ungroup() %>%
+ dplyr::filter(Gene %in% hits,
+               comparison %in% c("t_TKO_KI_9W-t_KI_9W",
+  "t_TKO_9W-t_WT_9W",
+   "t_TKO_KI_6W-t_KI_6W",
+  "t_TKO_6W-t_WT_6W",
+   "t_TKO_KI_3W-t_KI_3W",
+  "t_TKO_3W-t_WT_3W",
+   "t_TKO_KI_2W-t_KI_2W",
+  "t_TKO_2W-t_WT_2W")
+                 ) %>% 
+  na.omit() %>% 
+ select(Gene, comparison, logFC) %>%
+  acast(Gene ~ comparison)
+```
+
+### Label of hits
+```{r}
+
+p_val <- limma_results %>% 
+  dplyr::filter(Gene %in%  cardial_all) %>% 
+  dplyr::filter(
+               comparison %in% c("t_TKO_KI_9W-t_KI_9W",
+  "t_TKO_9W-t_WT_9W",
+   "t_TKO_KI_6W-t_KI_6W",
+  "t_TKO_6W-t_WT_6W",
+   "t_TKO_KI_3W-t_KI_3W",
+  "t_TKO_3W-t_WT_3W",
+   "t_TKO_KI_2W-t_KI_2W",
+  "t_TKO_2W-t_WT_2W")
+                 ) %>% 
+  dplyr::select(Gene, hit, comparison) %>% 
+  dplyr::mutate(sign_h = ifelse(hit == "hit", "*", "")) %>% 
+  dplyr::select(-hit) %>% 
+  acast(Gene ~ comparison)
+
+```
+###heat map p-value
+
+```{r}
+
+
+
+
+#pdf("cardio.pdf", width = 4, height = 4)
+
+Heatmap(heat_map_m,
+        cluster_rows = TRUE,
+        cluster_columns = FALSE,
+        show_column_names = FALSE,
+        col = col_fun,
+      #  row_km = 3,
+       # row_km_repeats = 100,
+          #right_annotation = row_a,
+         #row_split =resp_m,
+        border = TRUE,
+        show_row_names = TRUE,
+        heatmap_legend_param = list(
+                        title = "log2 FC",
+                        title_position = "leftcenter-rot",
+                        legend_height = unit(2, "cm"),
+                        border =  "black"
+                      )
+                      ,heatmap_width = unit(6, "cm"),
+         cell_fun = function(j, i, x, y, width, height, fill) {
+      if (!is.na(p_val[i, j])) {
+      grid.text(p_val[i, j], x, y,
+                gp = gpar(fontsize = 10, fontface = "plain", col = "white"))
+    }
+  })
+
+#dev.off()
+
+```
+
+
+`

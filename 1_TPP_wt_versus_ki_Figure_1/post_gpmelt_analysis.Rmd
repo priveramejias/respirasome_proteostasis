@@ -1,0 +1,243 @@
+---
+title: "post_gpmelt_analysis"
+author: "Pablo Rivera"
+date: "2026-12-16"
+output: html_document
+---
+
+###Packages
+
+```{r}
+library(tidyverse)
+library(readxl)
+library(reshape2)
+
+```
+
+
+
+
+###gp melt data
+
+```{r}
+
+
+###For glucose
+p_values <- read_csv("p_values_dataset_wise_glucose.csv")
+
+
+###For galactose
+#p_values <- read_csv("p_values_dataset_wise_galactose.csv")
+
+```
+
+### Melting curves
+```{r}
+
+###For glucose
+prediction <- read_csv("prediction_full_hgpm_Levels_1to2_glucose.csv")
+
+
+###For galactose
+#prediction <- read_csv("prediction_full_hgpm_Levels_1to2_glucose.csv")
+```
+
+
+###Calculation area between melting curves as a measure of effect size
+
+
+##"Prepare Predicted Melting Curves for ABC Calculation
+
+```{r}
+prediction_ABC <- prediction %>%
+  filter(
+    model == "full",
+    Level_2 %in% c("ctrl", "KI")
+  ) %>%
+  select(
+    Level_1,
+    Level_2,
+    x,
+    y
+  ) %>%
+  pivot_wider(
+    names_from = Level_2,
+    values_from = y
+  ) %>%
+  filter(
+    !is.na(ctrl),
+    !is.na(KI)
+  )
+```
+
+###Calculate Signed and Absolute Differences Between Melting Curves
+
+```{r}
+prediction_ABC <- prediction_ABC %>%
+  mutate(
+    difference = KI - ctrl,
+    abs_difference = abs(KI - ctrl)
+  )
+```
+
+### Restrict the Temperature Range for ABC Calculation
+```{r}
+prediction_ABC_trimmed <- prediction_ABC %>%
+  filter(
+    x >= 51,
+    x <= 62
+  )
+```
+
+```{r}
+
+trapz_integral <- function(x, y) {
+
+  ord <- order(x)
+
+  x <- x[ord]
+  y <- y[ord]
+
+  sum(
+    diff(x) *
+      (head(y, -1) + tail(y, -1)) / 2,
+    na.rm = TRUE
+  )
+}
+
+```
+
+###Trapezoidal Integration Function
+
+```{r}
+
+ABC <- prediction_ABC_trimmed %>%
+  group_by(Level_1) %>%
+  summarise(
+
+    signed_ABC = trapz_integral(
+      x,
+      difference
+    ),
+
+    abs_ABC = trapz_integral(
+      x,
+      abs_difference
+    ),
+
+    .groups = "drop"
+  )
+
+```
+
+
+### p-value correction
+
+```{r}
+ p_values <- p_values %>%
+  mutate(p_adj = p.adjust(pValue, method = "BH")) 
+
+```
+
+### Joining p-values and ABC
+
+```{r}
+
+p_values_ABC <- p_values %>% left_join(ABC)
+
+
+write_tsv(p_values_ABC, "p_values_ABC_glucose.tsv")
+
+```
+###Mito pathways for ETC subunits annotation
+
+```{r}
+mito_path <- read_tsv("mito_pathways_mouse.tsv")
+
+
+mito_path <- mito_path %>% 
+  dplyr::mutate(Genes = gsub("^mt", "Mt", Genes))
+```
+
+```{r}
+
+complex_I <- mito_path %>% 
+  dplyr::filter(str_detect(MitoPathway, "CI subunits")) %>% 
+  dplyr::select(Genes) %>% 
+  unlist()
+
+complex_III <- mito_path %>% 
+  dplyr::filter(str_detect(MitoPathway, "CIII subunits")) %>% 
+  dplyr::select(Genes) %>% 
+  unlist()
+
+
+complex_IV <- mito_path %>% 
+  dplyr::filter(str_detect(MitoPathway, "CIV subunits")) %>% 
+  dplyr::select(Genes) %>% 
+  unlist()
+
+
+```
+
+
+###p-value threshold
+```{r}
+
+raw_p_FDR05 <- p_values_ABC %>%
+  filter(p_adj <= 0.05) %>%
+  summarise(
+    threshold = max(pValue, na.rm = TRUE)
+  ) %>%
+  pull(threshold)
+
+raw_p_FDR05
+
+
+
+
+```
+
+
+###Volcano plot
+
+```{r}
+p_values_ABC %>% 
+ ggplot(aes(signed_ABC, -log10(pValue))) +
+  geom_point(colour = "lightgrey", alpha = 0.5, height = 0.1) +
+  geom_point(data = p_values_ABC  %>% 
+               dplyr::filter(#!Level_1 %in% mitocarta$Symbol &
+                               Level_1 %in% complex_I),colour = "black", 
+             fill= "#FF5757", alpha = 0.8, height = 0.1, pch=21, size = 3)+
+   geom_point(data =p_values_ABC  %>% 
+               dplyr::filter(#!Level_1 %in% mitocarta$Symbol &
+                               Level_1 %in% complex_III),colour = "black", 
+             fill= "#3493FF", alpha = 0.8, height = 0.1, pch=21, size = 3)+
+   geom_point(data = p_values_ABC  %>% 
+               dplyr::filter(#!Level_1 %in% mitocarta$Symbol &
+                               Level_1 %in% complex_IV),colour = "black", 
+             fill= "#58508d", alpha = 0.8, height = 0.1, pch=21, size = 3)+
+  theme_bw() +
+     theme(text = element_text(size = 12, color = "black"),
+        legend.background = element_blank(),
+        plot.title = element_text(hjust = 0.5),
+        legend.position = c(0.6, 0.89))+
+   theme(text = element_text(size = 10, color = "black"),
+        legend.background = element_blank(),
+        plot.title = element_text(hjust = 0.5),
+        legend.position = "none")+
+  guides(color = guide_legend(override.aes = list(size = 4)))+
+  theme(text = element_text(size = 10, color = "black"),
+        axis.text = element_text(size = 10, colour = "black"),
+        axis.title = element_text(size = 10, color = "black"),
+        panel.grid =element_blank(),
+        aspect.ratio = 1) +
+  xlim(c(-4, 4))+
+  ylim(c(0, 6))+
+ geom_vline(xintercept = c(-1, 1), linetype = "dashed", size = 0.5)+
+  geom_hline(yintercept = -log10(raw_p_FDR05),linetype = "dashed", size = 0.5 )+
+  labs(x = "ABC",
+       y = "-log10(p-values)")
+```
+
+

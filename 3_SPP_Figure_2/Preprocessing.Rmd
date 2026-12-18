@@ -1,0 +1,199 @@
+---
+title: "Preprocessing"
+author: "Clara Neumann"
+date: "2026-03-13"
+output: html_document
+---
+
+###Packages
+```{r}
+library(tidyverse)
+library(readxl)
+
+
+```
+
+#in two sessions - first sol, then lys fraction
+
+#importing data
+
+
+
+```{r}
+conditions <- read_excel("metadata.xlsx")
+
+
+proteome <- "Total" #or "Soluble"
+
+experiment <- "CN05" #Oligomycin
+              #"CN06"  ## Antimycin A
+              #"CN07" ## Deferiprone
+             #"CN10" ##MB10
+             #"CN14  ## CCCP
+
+### Antimycin A total proteome
+
+conditions <- conditions %>% 
+  mutate(file = paste0(proteome, "_", experiment,"_", file))
+
+
+
+
+```
+
+```{r}
+
+
+
+
+conditions  <- conditions |> dplyr::mutate(col.name = paste0("Intensity.", col.name))
+
+
+
+conditions <- na.omit(conditions)
+
+files <- file.path(unique(conditions$file))
+files <- files[file.exists(files)]
+
+data <- NULL
+for (i in seq_along(files))
+{
+  print(files[i])
+  x <- read_delim(file.path(files[i]), delim = "\t")
+  names(x) <- make.names(names(x))
+  #keep only proteins with at least two unique peptide matches
+  x <- x %>%
+    dplyr::filter(Unique.Peptides >= 2)
+  #remove keratines
+  x <- x %>%
+    dplyr::filter(!grepl("[K, k][R, r][T, t][0-9]", Gene))
+  #remove known contaminants
+  x <- x %>%
+    dplyr::filter(!grepl("#+", Protein.ID))
+  x$file <- files[i]
+  keepnames <- as.character(subset(conditions, file == files[i])$col.name)
+  x <- x[, c("Protein.ID", "Protein.Description", "Gene", "Unique.Peptides",  "file",
+             "Total.Intensity", "Coverage",keepnames)]
+  
+  
+  
+  x <- x %>%
+    group_by(Protein.ID, Protein.Description, Gene, Unique.Peptides, file) %>%
+    gather(key = "col.name", value = "value", keepnames)
+  data <- bind_rows(data, x)
+  rm(x, keepnames)
+}
+rm(i, files)
+data <- left_join(data, conditions)
+#write.csv(data, "unfiltered_raw_data.csv")
+data <- subset(data, value > 0)
+data$Gene[is.na(data$Gene)] <- data$Protein.ID[is.na(data$Gene)]
+
+
+data <- as_tibble(data)
+
+
+data <- data |> 
+  dplyr::mutate(value = as.numeric(value))
+
+```
+
+##Identification and removal of duplicated gene names
+```{r}
+data <- data |> dplyr::rename(ProteinID = Protein.ID, ProtenDescription = Protein.Description, 
+                              UniquePeptides = Unique.Peptides, TotalIntensity = Total.Intensity)
+
+dup.data <- data %>%
+  ungroup() %>%
+  dplyr::select(Gene, ProteinID, file, UniquePeptides) %>%
+  unique() %>%
+  group_by(file, Gene) %>%
+  dplyr::filter(n() > 1)
+if (nrow(dup.data) > 0)
+{
+  #write.csv(dup.data, file.path(dir_save, paste0("Duplicates_", script.version, ".csv")))
+}
+dups <- unique(dup.data$Gene)
+if (length(dups) > 0)
+{
+  print("Duplicates were identified:")
+  print(dups)
+  print("Removing genes with smaller numbers of quantified peptides.")
+  for (dup in dups)
+  {
+    for (filen in unique(subset(dup.data, Gene == dup)$file))
+    {
+      sub <- subset(data, Gene == dup & file == filen)
+      data <- subset(data, paste(Gene, file) != paste(dup, filen))
+      sub <- subset(sub, UniquePeptides == max(sub$UniquePeptides, na.rm = TRUE))
+      data <- bind_rows(data, sub)
+      rm(sub)
+    }
+    rm(filen)
+  }
+  rm(dup)
+}
+dup.data <- data %>%
+  ungroup() %>%
+  dplyr::select(Gene, ProteinID, file, UniquePeptides) %>%
+  unique() %>%
+  group_by(file, Gene) %>%
+  dplyr::filter(n() > 1)
+dups <- unique(dup.data$Gene)
+if (length(dups) > 0)
+{
+  print("Duplicates:")
+  print(dups)
+  print("Removing genes with the least overlap of protein ids in other ms experiments")
+  for (dup in dups)
+  {
+    sub <- subset(data, Gene %in% dup)
+    IDs <- unlist(strsplit(sub$ProteinID, split = "[|]"))
+    rm(sub)
+    for (filen in unique(subset(dup.data, Gene == dup)$file))
+    {
+      sub <- subset(data, Gene == dup & file == filen)
+      data <- subset(data, paste(Gene, file) != paste(dup, filen))
+      sub$ID.count <- 0
+      for (ID in unique(sub$ProteinID))
+      {
+        sub$ID.count[sub$ProteinID == ID] <- length(which(IDs %in% ID))
+      }
+      sub <- subset(sub, ID.count == max(sub$ID.count, na.rm = TRUE))
+      sub$ID.count <- NULL
+      data <- bind_rows(data, sub)
+      rm(sub)
+    }
+    rm(filen, IDs)
+  }
+  rm(dup)
+}
+rm(dups, dup.data)
+```
+
+
+#Plotting raw values
+```{r}
+
+ggplot(data = data, aes(as.character(condition), log2(value))) +
+geom_boxplot(aes(fill = rep)) +
+ylab("log2(signal_sum)") +
+facet_grid(. ~ condition, scale = "free_x", space = "free") +
+  theme_bw()+
+theme(axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1))
+
+```
+
+##Rename data.sol or lys + save the output files to the folder
+```{r}
+
+
+data_lys <- data
+
+write_tsv(data_lys, "CN06_data_total_preprocessed.tsv")
+
+
+```
+
+
+

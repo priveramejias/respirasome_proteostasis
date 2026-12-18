@@ -1,0 +1,132 @@
+---
+title: "limma_AA_test"
+author: "Clara Neumann"
+date: "2026-03-12"
+output: html_document
+---
+
+##limma for total lysate
+
+#packages
+```{r}
+library(tidyverse)
+library(limma)
+library(reshape2)
+
+```
+
+###Import data
+
+```{r}
+
+###Write here the pre-processed data
+data_lys <- read_tsv("CN05_data_lys_preprocessed.tsv")
+
+```
+
+
+
+# Limma analysis
+
+```{r}
+eset <- data_lys %>%
+  ungroup() %>%
+ dplyr::filter(Gene != "Mocs2" , Gene != "POLR1D") |>  ###some duplicated gene passed the first filter
+  select(Gene, condition,rep, value) %>%
+  acast(Gene ~ condition + rep) %>% 
+  limma::normalizeVSN()
+
+
+eset  |>   boxplot()
+
+
+
+t_ <- sub("_rep[0-9]+$", "", colnames(eset))
+
+design <- model.matrix(~ 0 + t_ )
+design
+
+
+
+cont = makeContrasts(
+  
+  "t_WT_05AA-t_WT_cntrl",
+  "t_KI_05AA-t_KI_cntrl",
+  "(t_KI_05AA-t_KI_cntrl)-(t_WT_05AA-t_WT_cntrl)",
+  "t_WT_1AA-t_WT_cntrl",
+  "t_KI_1AA-t_KI_cntrl",
+  "(t_KI_1AA-t_KI_cntrl)-(t_WT_1AA-t_WT_cntrl)",
+levels = design
+)
+
+
+fit <- lmFit(eset, design) %>% 
+  contrasts.fit(., cont) %>% 
+  eBayes(.)
+
+
+limma_results <- tt <- lapply(colnames(fit$coefficients), function(x) {
+  limma::topTable(fit, coef = x, number = Inf) %>%
+    mutate(comparison = x) %>%
+    rownames_to_column(var = "Gene")
+}) %>%
+  bind_rows() %>%
+  mutate(
+    hit = ifelse((abs(logFC) > log2(1.5) & adj.P.Val < 0.05), "hit", "no hit")
+  ) %>%
+  mutate(
+    direction = ifelse(logFC > 0 & hit == "hit", "up", "no change"),
+    direction = ifelse(logFC < 0 & hit == "hit", "down", direction)
+  ) 
+```
+
+##save the normalized data to folder
+```{r}
+data_norm <- eset %>% 
+as_data_frame()
+
+data_norm$Gene <- rownames(eset)
+
+data_norm <- data_norm %>% 
+  pivot_longer(cols = matches("\\d"), names_to = "ID", values_to = "value_norm")
+
+data_norm <- data_norm %>% 
+  separate(col = ID,
+           into = c("Genotype", "Treatment", "rep"),
+           sep = "_",
+           remove = TRUE)
+
+write_tsv(data_norm, "CN2_lys_normalized.tsv")
+```
+
+
+
+```{r}
+limma_results %>%
+  ggplot(aes(logFC, -log10(P.Value), colour = direction)) +
+  geom_point(alpha = 0.5) +
+  scale_color_manual(values = c("dodgerblue4", "gainsboro", "darkred")) +
+ # geom_label(
+#        data = limma_results |> 
+#          filter(hit == "hit"),
+#          aes(label = Gene), nudge_x = 0.1
+#        ) +
+  facet_grid(~comparison) +
+  labs(x = "log2 fold-change") +
+  cowplot::panel_border() +
+  labs(subtitle = "limma test")
+```
+
+
+
+
+###Save limma data
+```{r}
+
+write_tsv(limma_results, "limma_results_CN5_lys_treatment_comp.tsv")
+
+```
+
+
+
+
